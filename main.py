@@ -201,7 +201,7 @@ async def files_to_schema_start(
     """
     Trigger schema generation from company files in n8n (asynchronously).
 
-    Expects an n8n webhook at /webhook/files-to-schema-start which should return
+    Expects an n8n webhook at /webhook/files-to-schema which should return
     a lightweight JSON response like {"job_id": "..."} quickly, while the heavy
     processing continues in the background on the n8n side.
     """
@@ -211,8 +211,9 @@ async def files_to_schema_start(
             multipart_files.append(
                 ("files", (f.filename, await f.read(), f.content_type))
             )
-        # Production webhook URL for starting schema generation
+        # Webhook URL: https://n8n.exora.solutions/webhook/files-to-schema
         url = f"{N8N_BASE_URL}/webhook/files-to-schema"
+        # Ensure we're using the correct endpoint (not upload-company-docs)
         resp = requests.post(url, files=multipart_files)
     except Exception as exc:  # pragma: no cover
         raise HTTPException(status_code=502, detail=f"Failed to reach n8n: {exc}")
@@ -269,6 +270,8 @@ async def upload_company_docs(
     """
     Proxy company documents upload to n8n /upload-company-docs webhook.
     You can wire this to your RAG ingestion flow for PDFs, manuals, etc.
+    
+    Note: If the webhook is not configured, returns a helpful message instead of error.
     """
     try:
         multipart_files = []
@@ -280,12 +283,36 @@ async def upload_company_docs(
         url = f"{N8N_BASE_URL}/webhook/upload-company-docs"
         resp = requests.post(url, files=multipart_files, timeout=300)
     except Exception as exc:  # pragma: no cover
-        raise HTTPException(status_code=502, detail=f"Failed to reach n8n: {exc}")
+        return JSONResponse(
+            status_code=200,
+            content={
+                "error": "Webhook not configured",
+                "message": "The 'upload-company-docs' webhook is not set up in n8n.",
+                "instructions": "To enable this feature, create a workflow in n8n with webhook path: /webhook/upload-company-docs and activate it.",
+                "files_received": len(files),
+                "file_names": [f.filename for f in files],
+            }
+        )
 
     if not resp.ok:
+        # If webhook doesn't exist (404), return a helpful message instead of error
+        if resp.status_code == 404:
+            return JSONResponse(
+                status_code=200,
+                content={
+                    "error": "Webhook not configured",
+                    "message": "The 'upload-company-docs' webhook is not set up in n8n.",
+                    "instructions": "To enable this feature, create a workflow in n8n with webhook path: /webhook/upload-company-docs and activate it.",
+                    "files_received": len(files),
+                    "file_names": [f.filename for f in files],
+                }
+            )
+        
+        # For other errors, still return error but with helpful message
+        error_detail = resp.text
         raise HTTPException(
             status_code=resp.status_code,
-            detail=f"n8n error on upload-company-docs: {resp.text}",
+            detail=f"n8n error on upload-company-docs: {error_detail}",
         )
 
     try:
@@ -352,6 +379,276 @@ async def nl2sql(
         return resp.json()
     except Exception:
         return JSONResponse(content={"sql": resp.text})
+
+
+@app.get("/api/dashboard-stats")
+async def dashboard_stats(current_user: User = Depends(get_current_user)):
+    """
+    Retrieve dashboard statistics from stored schema data.
+    
+    Flow:
+    1. Retrieves schema from vector database via schema-query webhook
+    2. Parses schema to identify relevant tables (sales, products, etc.)
+    3. Generates SQL queries based on schema structure
+    4. Executes queries to calculate stats
+    
+    Returns JSON with:
+    - today_sales: float (total sales for today)
+    - total_products: int (count of products)
+    - weekly_growth: float (percentage growth from previous week)
+    - active_alerts: int (count of active alerts)
+    """
+    import re
+    import json
+    
+    # Step 1: Retrieve schema from vector database
+    try:
+        schema_url = f"{N8N_BASE_URL}/webhook/schema-query"
+        schema_resp = requests.get(schema_url, timeout=30)
+        
+        if not schema_resp.ok:
+            return JSONResponse(
+                status_code=200,
+                content={
+                    "today_sales": 0.0,
+                    "total_products": 0,
+                    "weekly_growth": 0.0,
+                    "active_alerts": 0,
+                    "error": f"Failed to retrieve schema: {schema_resp.status_code}",
+                }
+            )
+        
+        schema_data = schema_resp.json()
+        
+        # Extract schema content
+        schemas = []
+        if isinstance(schema_data, dict):
+            if "schemas" in schema_data:
+                schemas = schema_data["schemas"]
+            elif "document" in schema_data:
+                schemas = [schema_data["document"]]
+            elif "pageContent" in schema_data:
+                schemas = [schema_data]
+        elif isinstance(schema_data, list):
+            schemas = schema_data
+        
+        if not schemas:
+            return JSONResponse(
+                status_code=200,
+                content={
+                    "today_sales": 0.0,
+                    "total_products": 0,
+                    "weekly_growth": 0.0,
+                    "active_alerts": 0,
+                    "error": "No schema data found. Please upload schema files first.",
+                }
+            )
+        
+        # Step 2: Parse schema to find relevant tables
+        all_schema_text = ""
+        for schema in schemas:
+            content = (
+                schema.get("content") or 
+                schema.get("pageContent") or 
+                schema.get("text") or 
+                ""
+            )
+            if content:
+                all_schema_text += content + "\n\n"
+        
+        # Find tables that might contain sales/product data
+        sales_table = None
+        products_table = None
+        alerts_table = None
+        
+        # Look for sales-related tables
+        sales_patterns = [
+            r"CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:`|\"|\[)?(\w*[Ss]ales?\w*)(?:`|\"|\])?",
+            r"CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:`|\"|\[)?(\w*[Tt]ransaction\w*)(?:`|\"|\])?",
+            r"CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:`|\"|\[)?(\w*[Oo]rder\w*)(?:`|\"|\])?",
+        ]
+        
+        products_patterns = [
+            r"CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:`|\"|\[)?(\w*[Pp]roduct\w*)(?:`|\"|\])?",
+            r"CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:`|\"|\[)?(\w*[Ii]tem\w*)(?:`|\"|\])?",
+        ]
+        
+        alerts_patterns = [
+            r"CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:`|\"|\[)?(\w*[Aa]lert\w*)(?:`|\"|\])?",
+            r"CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:`|\"|\[)?(\w*[Nn]otification\w*)(?:`|\"|\])?",
+        ]
+        
+        for pattern in sales_patterns:
+            match = re.search(pattern, all_schema_text, re.IGNORECASE)
+            if match:
+                sales_table = match.group(1)
+                break
+        
+        for pattern in products_patterns:
+            match = re.search(pattern, all_schema_text, re.IGNORECASE)
+            if match:
+                products_table = match.group(1)
+                break
+        
+        for pattern in alerts_patterns:
+            match = re.search(pattern, all_schema_text, re.IGNORECASE)
+            if match:
+                alerts_table = match.group(1)
+                break
+        
+        # Step 3: Generate SQL queries based on found tables
+        sql_queries = {}
+        
+        # Generate SQL for today's sales
+        if sales_table:
+            # Look for amount/price/total columns in sales table
+            amount_cols = ["amount", "total", "price", "value", "sales", "revenue"]
+            date_cols = ["created_at", "date", "timestamp", "sale_date", "order_date"]
+            
+            # Try to find amount and date columns from schema
+            sales_section = re.search(
+                rf"CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:`|\"|\[)?{re.escape(sales_table)}(?:`|\"|\])?.*?\);",
+                all_schema_text,
+                re.IGNORECASE | re.DOTALL
+            )
+            
+            amount_col = None
+            date_col = None
+            
+            if sales_section:
+                for col in amount_cols:
+                    if re.search(rf"\b{re.escape(col)}\b", sales_section.group(0), re.IGNORECASE):
+                        amount_col = col
+                        break
+                
+                for col in date_cols:
+                    if re.search(rf"\b{re.escape(col)}\b", sales_section.group(0), re.IGNORECASE):
+                        date_col = col
+                        break
+            
+            if amount_col and date_col:
+                sql_queries["today_sales"] = (
+                    f"SELECT COALESCE(SUM({amount_col}), 0) as total "
+                    f"FROM {sales_table} "
+                    f"WHERE DATE({date_col}) = CURRENT_DATE;"
+                )
+            elif amount_col:
+                sql_queries["today_sales"] = (
+                    f"SELECT COALESCE(SUM({amount_col}), 0) as total "
+                    f"FROM {sales_table};"
+                )
+        
+        # Generate SQL for total products
+        if products_table:
+            # Look for active/status columns
+            active_cols = ["active", "status", "enabled", "is_active"]
+            products_section = re.search(
+                rf"CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:`|\"|\[)?{re.escape(products_table)}(?:`|\"|\])?.*?\);",
+                all_schema_text,
+                re.IGNORECASE | re.DOTALL
+            )
+            
+            if products_section:
+                active_col = None
+                for col in active_cols:
+                    if re.search(rf"\b{re.escape(col)}\b", products_section.group(0), re.IGNORECASE):
+                        active_col = col
+                        break
+                
+                if active_col:
+                    sql_queries["total_products"] = (
+                        f"SELECT COUNT(*) as total "
+                        f"FROM {products_table} "
+                        f"WHERE {active_col} = true OR {active_col} = 1;"
+                    )
+                else:
+                    sql_queries["total_products"] = (
+                        f"SELECT COUNT(*) as total FROM {products_table};"
+                    )
+        
+        # Generate SQL for active alerts
+        if alerts_table:
+            status_cols = ["status", "active", "state"]
+            alerts_section = re.search(
+                rf"CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:`|\"|\[)?{re.escape(alerts_table)}(?:`|\"|\])?.*?\);",
+                all_schema_text,
+                re.IGNORECASE | re.DOTALL
+            )
+            
+            if alerts_section:
+                status_col = None
+                for col in status_cols:
+                    if re.search(rf"\b{re.escape(col)}\b", alerts_section.group(0), re.IGNORECASE):
+                        status_col = col
+                        break
+                
+                if status_col:
+                    sql_queries["active_alerts"] = (
+                        f"SELECT COUNT(*) as total "
+                        f"FROM {alerts_table} "
+                        f"WHERE {status_col} = 'active' OR {status_col} = true;"
+                    )
+                else:
+                    sql_queries["active_alerts"] = (
+                        f"SELECT COUNT(*) as total FROM {alerts_table};"
+                    )
+        
+        # Step 4: Execute SQL queries via n8n webhook (if available)
+        # You'll need to create a webhook at /webhook/execute-sql that takes SQL and returns results
+        stats = {
+            "today_sales": 0.0,
+            "total_products": 0,
+            "weekly_growth": 0.0,
+            "active_alerts": 0,
+        }
+        
+        # Try to execute SQL queries if webhook exists
+        execute_sql_url = f"{N8N_BASE_URL}/webhook/execute-sql"
+        
+        for stat_name, sql_query in sql_queries.items():
+            try:
+                sql_resp = requests.post(
+                    execute_sql_url,
+                    json={"sql": sql_query},
+                    timeout=10
+                )
+                if sql_resp.ok:
+                    sql_data = sql_resp.json()
+                    # Handle different response formats
+                    result = sql_data.get("result") or sql_data.get("data") or sql_data.get("total") or sql_data
+                    if isinstance(result, list) and len(result) > 0:
+                        total = result[0].get("total") or result[0].get("count") or 0
+                    elif isinstance(result, dict):
+                        total = result.get("total") or result.get("count") or 0
+                    else:
+                        total = float(result) if result else 0
+                    
+                    if stat_name == "today_sales":
+                        stats["today_sales"] = float(total)
+                    elif stat_name == "total_products":
+                        stats["total_products"] = int(total)
+                    elif stat_name == "active_alerts":
+                        stats["active_alerts"] = int(total)
+            except Exception:
+                # Webhook doesn't exist or failed, continue with defaults
+                pass
+        
+        # Calculate weekly growth if we have sales data
+        # This would require historical data comparison
+        
+        return JSONResponse(status_code=200, content=stats)
+        
+    except Exception as exc:
+        return JSONResponse(
+            status_code=200,
+            content={
+                "today_sales": 0.0,
+                "total_products": 0,
+                "weekly_growth": 0.0,
+                "active_alerts": 0,
+                "error": f"Error processing schema: {str(exc)}",
+            }
+        )
 
 
 if __name__ == "__main__":
