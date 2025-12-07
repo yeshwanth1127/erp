@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Local Owl ERP – AI Dashboard</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="stylesheet" href="/static/style.css" />
+  </head>
+  <body>
+    <div class="layout">
+      <aside class="sidebar">
+        <div class="sidebar-header">
+          <div class="sidebar-logo">
+            <div class="logo-mark"></div>
+            <div>
+              <div class="logo-title">Local Owl ERP</div>
+              <div class="logo-subtitle">Smart Retail Management</div>
+            </div>
+          </div>
+        </div>
+        <nav class="sidebar-nav">
+          <button class="nav-item active">
+            <span class="nav-icon">🏠</span>
+            <span>Dashboard</span>
+          </button>
+          <button class="nav-item">
+            <span class="nav-icon">📦</span>
+            <span>Inventory</span>
+          </button>
+          <button class="nav-item">
+            <span class="nav-icon">🛒</span>
+            <span>Point of Sale</span>
+          </button>
+          <button class="nav-item">
+            <span class="nav-icon">📊</span>
+            <span>Analytics</span>
+          </button>
+          <button class="nav-item">
+            <span class="nav-icon">📈</span>
+            <span>Forecasting</span>
+          </button>
+          <button class="nav-item">
+            <span class="nav-icon">⏰</span>
+            <span>Alerts</span>
+          </button>
+          <button class="nav-item">
+            <span class="nav-icon">🔍</span>
+            <span>Custom Query</span>
+          </button>
+          <button class="nav-item">
+            <span class="nav-icon">💡</span>
+            <span>BI Insights</span>
+          </button>
+          <button class="nav-item">
+            <span class="nav-icon">⚙️</span>
+            <span>API Setup</span>
+          </button>
+        </nav>
+        <div class="sidebar-footer">
+          <span>ERP System v1.0</span>
+        </div>
+      </aside>
+
+      <div class="app">
+        <header class="app-header">
+          <div class="dashboard-title">
+            <h1>Dashboard</h1>
+            <p class="subtitle">
+              Welcome back! Here's what's happening with your store today.
+            </p>
+          </div>
+          <div class="header-actions">
+            <button class="btn ghost">Export Report</button>
+            <button class="btn primary">Sync Data</button>
+            <div class="user-badge" id="user-badge" hidden>
+              <span id="user-email"></span>
+              <button class="btn small" id="logout-btn" type="button">Logout</button>
+            </div>
+          </div>
+        </header>
+
+        <main class="app-main">
+          <section class="stats-row">
+            <div class="stat-card">
+              <div class="stat-header">
+                <span class="stat-label">Today's Sales</span>
+                <span class="stat-icon">$</span>
+              </div>
+              <div class="stat-body error">
+                <span class="stat-error-title">Error</span>
+                <span class="stat-error-text">Failed to load data</span>
+              </div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-header">
+                <span class="stat-label">Total Products</span>
+                <span class="stat-icon">📦</span>
+              </div>
+              <div class="stat-body error">
+                <span class="stat-error-title">Error</span>
+                <span class="stat-error-text">Failed to load data</span>
+              </div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-header">
+                <span class="stat-label">Weekly Growth</span>
+                <span class="stat-icon">📈</span>
+              </div>
+              <div class="stat-body error">
+                <span class="stat-error-title">Error</span>
+                <span class="stat-error-text">Failed to load data</span>
+              </div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-header">
+                <span class="stat-label">Active Alerts</span>
+                <span class="stat-icon">⚠️</span>
+              </div>
+              <div class="stat-body error">
+                <span class="stat-error-title">Error</span>
+                <span class="stat-error-text">Failed to load data</span>
+              </div>
+            </div>
+          </section>
+
+          <section class="charts-row">
+            <div class="chart-card wide">
+              <div class="chart-header">
+                <h2>Weekly Sales Trend</h2>
+              </div>
+              <div class="chart-placeholder">
+                <span>Sales chart will appear here.</span>
+              </div>
+            </div>
+            <div class="chart-card">
+              <div class="chart-header">
+                <h2>Top Selling Products</h2>
+              </div>
+              <div class="chart-placeholder">
+                <span>Product ranking will appear here.</span>
+              </div>
+            </div>
+          </section>
+
+          <section class="ai-grid">
+            <section class="card" id="auth-card">
+              <h2>Authentication</h2>
+              <p class="hint">
+                Create an account for your company and sign in. Access to schema,
+                documents, and NL → SQL is protected per user.
+              </p>
+
+              <div class="auth-tabs">
+                <button class="tab-button active" data-tab="login">Login</button>
+                <button class="tab-button" data-tab="register">Register</button>
+              </div>
+
+              <div class="auth-panels">
+                <form id="login-form" class="auth-form" data-panel="login">
+                  <div class="field">
+                    <label for="login-email">Email</label>
+                    <input id="login-email" name="email" type="email" required />
+                  </div>
+                  <div class="field">
+                    <label for="login-password">Password</label>
+                    <input
+                      id="login-password"
+                      name="password"
+                      type="password"
+                      required
+                      minlength="6"
+                    />
+                  </div>
+                  <button type="submit" class="btn primary">Login</button>
+                  <div id="login-message" class="auth-message"></div>
+                </form>
+
+                <form id="register-form" class="auth-form hidden" data-panel="register">
+                  <div class="field">
+                    <label for="reg-full-name">Full name</label>
+                    <input id="reg-full-name" name="full_name" type="text" />
+                  </div>
+                  <div class="field">
+                    <label for="reg-email">Work email</label>
+                    <input id="reg-email" name="email" type="email" required />
+                  </div>
+                  <div class="field">
+                    <label for="reg-password">Password</label>
+                    <input
+                      id="reg-password"
+                      name="password"
+                      type="password"
+                      required
+                      minlength="6"
+                    />
+                  </div>
+                  <button type="submit" class="btn primary">Create account</button>
+                  <div id="register-message" class="auth-message"></div>
+                </form>
+              </div>
+            </section>
+
+            <section class="card">
+              <h2>Company Files → Schema</h2>
+              <p class="hint">
+                Upload your operational files (CSV/Excel/JSON). They will be sent to n8n
+                to infer a database schema and generate a <code>schema.txt</code> that
+                your NL → SQL agent can use.
+              </p>
+              <form id="schema-form">
+                <div class="field">
+                  <label for="schema-file">Company files</label>
+                  <input
+                    id="schema-file"
+                    name="files"
+                    type="file"
+                    multiple
+                    required
+                    accept=".csv,.xls,.xlsx,.json"
+                  />
+                </div>
+                <button type="submit" class="btn primary">Convert to schema.txt</button>
+              </form>
+              <pre id="schema-result" class="result"></pre>
+            </section>
+
+            <section class="card">
+              <h2>Company Documents</h2>
+              <p class="hint">
+                Upload product catalogs, policies, manuals, etc. These documents will be
+                sent to your n8n RAG workflow to enrich the knowledge base.
+              </p>
+              <form id="docs-form">
+                <div class="field">
+                  <label for="docs-files">Company documents</label>
+                  <input
+                    id="docs-files"
+                    name="files"
+                    type="file"
+                    multiple
+                    required
+                    accept=".pdf,.doc,.docx,.txt,.md,.csv,.xls,.xlsx"
+                  />
+                </div>
+                <button type="submit" class="btn primary">Upload Documents</button>
+              </form>
+              <pre id="docs-result" class="result"></pre>
+            </section>
+
+            <section class="card">
+              <h2>Custom Query (NL → SQL)</h2>
+              <p class="hint">
+                Ask questions in natural language. The backend calls your n8n NL2SQL
+                workflow (Hrida model + RAG) and returns the generated SQL.
+              </p>
+              <form id="nl2sql-form">
+                <div class="field">
+                  <label for="question">Business question</label>
+                  <textarea
+                    id="question"
+                    name="question"
+                    rows="3"
+                    placeholder="e.g. Show total sales by category for the last 30 days."
+                    required
+                  ></textarea>
+                </div>
+                <div class="field">
+                  <label for="schema-hint"
+                    >Optional schema hint
+                    <span class="muted">(schema name, table hints, etc.)</span></label
+                  >
+                  <input
+                    id="schema-hint"
+                    name="schema_hint"
+                    type="text"
+                    placeholder="e.g. schema: retail_erp, main tables: sales, inventory"
+                  />
+                </div>
+                <button type="submit" class="btn primary">Generate SQL</button>
+              </form>
+
+              <div class="result-grid">
+                <div>
+                  <h3>Generated SQL</h3>
+                  <pre id="sql-result" class="result"></pre>
+                </div>
+                <div>
+                  <h3>Raw Response</h3>
+                  <pre id="nl2sql-raw" class="result"></pre>
+                </div>
+              </div>
+            </section>
+
+            <section class="card" id="schema-browser-card">
+              <h2>Schema Browser</h2>
+              <p class="hint">
+                Browse and search through stored schema headings (tables, columns, types)
+                extracted from your uploaded schema files.
+              </p>
+              
+              <div class="field">
+                <label for="schema-filter">Search & Filter</label>
+                <input
+                  id="schema-filter"
+                  name="schema-filter"
+                  type="text"
+                  placeholder="Filter by table name, column name, or data type..."
+                />
+              </div>
+              
+              <div class="field">
+                <button type="button" class="btn primary" id="load-schemas-btn">Load Schemas</button>
+                <span id="schema-count" class="muted" style="margin-left: 10px;"></span>
+              </div>
+
+              <div id="schema-browser-content" class="schema-browser-content">
+                <div class="schema-loading" id="schema-loading" style="display: none;">
+                  Loading schemas...
+                </div>
+                <div id="schema-list" class="schema-list"></div>
+                <div id="schema-error" class="schema-error" style="display: none;"></div>
+              </div>
+            </section>
+          </section>
+        </main>
+
+        <footer class="app-footer">
+          <span>Backend: FastAPI → n8n webhooks.</span>
+          <span>Configure n8n URL via <code>N8N_BASE_URL</code> env variable.</span>
+        </footer>
+      </div>
+    </div>
+
+    <script src="/static/app.js"></script>
+  </body>
+  </html>
+
+
